@@ -128,3 +128,32 @@ test("13. menu page loads the cheesecake scripts before menu.js", () => {
     order.forEach(i => assert.ok(i > 0));
     assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3]);
 });
+
+test("14. migration widens the category check, keeping the original four", () => {
+    assert.match(migration, /drop constraint if exists menu_items_category_check/);
+    const m = migration.match(/add constraint menu_items_category_check\s+check \(([^;]+)\);/);
+    assert.ok(m);
+    ["bread", "cookie", "dessert", "seasonal", "cheesecake", "fee"].forEach(c => assert.ok(m[1].includes("'" + c + "'::text"), c));
+    const cut = migration.indexOf("menu_items_category_check");
+    assert.ok(cut < migration.indexOf("insert into public.menu_items"), "check widened before the seeds");
+});
+
+test("15. charge rows are unavailable (out of every menu list and email) but readable by visitors", () => {
+    assert.match(migration, /'fee', 'standard', false, 1, false, false, v\.sort_order, v\.system_fee/);
+    assert.match(migration, /for select to anon\s+using \(system_fee is not null\)/);
+    // submit_order finds the charge row regardless of availability
+    assert.match(migration, /where m\.system_fee = v_fee_key\n\s*limit 1;/);
+    assert.match(read("js/menu.js"), /\.not\("system_fee", "is", null\)/);
+    assert.match(read("js/menu.js"), /menuItems = menuItems\.concat\(await loadSystemFeeRows\(\)\);/);
+    assert.ok(read("js/cart.js").includes("cartMenuItems = data.concat(cartMenuItems.filter(m => m && m.system_fee));"));
+});
+
+test("16. rollback removes the visitor rule and restores the four-category check", () => {
+    const rb = read("supabase/rollbacks/20261226120000_cheesecakes_rollback.sql");
+    assert.match(rb, /drop policy if exists "Public can view system fee rows"/);
+    assert.match(rb, /'seasonal'::text\]\)\) not valid;/);
+});
+
+test("17. production plan skips charge lines", () => {
+    assert.match(read("js/admin-production.js"), /if \(chargeItem && chargeItem\.system_fee\) return;/);
+});
