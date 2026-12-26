@@ -18,7 +18,7 @@ const CHEESECAKE_SIZE_INFO = {
     mini: {
         eyebrow: "Personal size",
         title: "Mini Cheesecake",
-        chips: ["10 cm (4 in) round", "Serves 1–2", "Boxed individually"],
+        chips: ["10 cm (4 in) round", "Serves 1–2"],
         blurb: "A full-height cheesecake, just smaller: every layer of the big one in a single serving. Perfect for treating yourself, gifting, or building a tasting box of several flavors.",
         button: "Choose mini flavors",
         pickerNote: "10 cm (4 in) round · serves 1–2. Mix and match any flavors, any quantity."
