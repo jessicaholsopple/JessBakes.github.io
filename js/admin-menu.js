@@ -48,7 +48,12 @@ const MENU_CATEGORIES = [
     { key: "bread", label: "Bread" },
     { key: "cookie", label: "Cookies" },
     { key: "dessert", label: "Desserts" },
-    { key: "seasonal", label: "Seasonal" }
+    { key: "cheesecake", label: "Cheesecakes" },
+    { key: "seasonal", label: "Seasonal" },
+    // Hidden charge rows (never shown on the public menu) -- the
+    // on-the-fly charge for short-notice full-size cheesecakes. Edit a
+    // charge's price here; submit_order() adds it automatically.
+    { key: "fee", label: "Charges" }
 ];
 
 // Toolbar/table state -- lives independently of menuItems so a save,
@@ -691,7 +696,9 @@ function buildMenuItemModal() {
                     <option value="bread">Bread</option>
                     <option value="cookie">Cookie</option>
                     <option value="dessert">Dessert</option>
+                    <option value="cheesecake">Cheesecake</option>
                     <option value="seasonal">Seasonal</option>
+                    <option value="fee">Charge (hidden from menu)</option>
                 </select>
 
                 <label for="menuProductType">Product Type</label>
@@ -1056,7 +1063,8 @@ const recipeId =
         return;
     }
 
-    if (!packagingProfileId) {
+    // A hidden charge row (category "fee") is never a physical product.
+    if (!packagingProfileId && category !== "fee") {
         showMenuModalError("Please select a packaging profile.");
         return;
     }

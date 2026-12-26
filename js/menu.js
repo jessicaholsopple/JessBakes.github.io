@@ -2,6 +2,7 @@ const MENU_CATEGORY_NAMES = {
     bread: "Sourdough Bread",
     cookie: "Sourdough Cookies",
     dessert: "Desserts",
+    cheesecake: "Cheesecakes",
     seasonal: "Seasonal Specials"
 };
 
@@ -129,6 +130,15 @@ function renderMenu() {
         );
 
         if (!categoryItems.length) return;
+
+        // Cheesecakes have their own layout (flavor list + size cards +
+        // flavor picker) -- see js/cheesecake-menu.js.
+        if (category === "cheesecake") {
+            if (typeof renderCheesecakeSection === "function") {
+                html += renderCheesecakeSection(categoryItems, menuItems);
+            }
+            return;
+        }
 
         html += `
 

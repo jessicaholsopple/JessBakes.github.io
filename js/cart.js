@@ -597,6 +597,122 @@ function changeCartQuantity(itemId, change) {
     }
 }
 
+/** Sets exact quantities for several standard items at once (the
+ *  Cheesecakes picker -- js/cheesecake-menu.js), then saves and
+ *  re-renders ONCE. `quantities` is { menuItemId: quantity }; 0
+ *  removes the line. Unknown ids are ignored. Never touches promo or
+ *  builder lines. Stock caps were already applied by the picker; the
+ *  server's reconcile_order_stock() remains the real guarantee. */
+function setCartQuantities(quantities) {
+    Object.keys(quantities || {}).forEach(itemId => {
+        const menuItem = cartMenuItems.find(item => String(item.id) === String(itemId));
+        if (!menuItem) return;
+
+        const target = Math.max(0, Math.floor(Number(quantities[itemId]) || 0));
+        const existing = cart.find(item => String(item.id) === String(itemId) && item.type !== "promo");
+
+        if (target === 0) {
+            if (existing) {
+                cart = cart.filter(item => !(String(item.id) === String(itemId) && item.type !== "promo"));
+            }
+        } else if (existing) {
+            existing.quantity = target;
+        } else {
+            cart.push({
+                type: "standard",
+                id: menuItem.id,
+                name: menuItem.name,
+                price: Number(menuItem.price),
+                quantity: target
+            });
+        }
+    });
+
+    saveCart();
+    renderCart();
+    reconcilePromotions();
+
+    if (rerenderMenu) {
+        rerenderMenu();
+    }
+}
+
+/* ==========================================
+   ADVANCE NOTICE (full-size cheesecakes)
+
+   Display-only mirror of submit_order()'s advance-notice block (see
+   supabase/migrations/20261226120000_cheesecakes.sql): the server adds
+   the on-the-fly charge itself and refuses a too-soon pickup, so the
+   cart never sends a charge line. These helpers only let the customer
+   see the same answer before submitting.
+========================================== */
+
+// The pickup date checkout is currently showing: the weekly preview's
+// pickup_date, or the custom order's chosen event date.
+let checkoutPickupDate = null;
+
+function getNoticeInfo() {
+    if (typeof CheesecakeOrder === "undefined") {
+        return { status: "none", fee: 0 };
+    }
+    return CheesecakeOrder.evaluateNotice(
+        cart,
+        cartMenuItems,
+        checkoutPickupDate,
+        CheesecakeOrder.todayInBerlin(new Date())
+    );
+}
+
+function cartNeedsNotice() {
+    return typeof CheesecakeOrder !== "undefined" &&
+        CheesecakeOrder.getCartNoticeDays(cart, cartMenuItems) !== null;
+}
+
+function onEventDateChange() {
+    checkoutPickupDate = document.getElementById("eventDate").value || null;
+    renderCheckoutSummary();
+}
+
+function renderNoticeSummary() {
+    const info = getNoticeInfo();
+    if (info.status === "none") return "";
+
+    if (info.status === "rush") {
+        return `
+            <div class="checkout-line notice-fee-line">
+                <span>
+                    ${escapeHtml(info.feeItem ? info.feeItem.name : "On-the-fly charge")}
+                    <small>Full-size cheesecake with ${info.daysUntil} days’ notice</small>
+                </span>
+                <strong>€${formatPrice(info.fee)}</strong>
+            </div>
+            <div class="checkout-total order-total-line">
+                <span>Total</span>
+                <strong>€${formatPrice(getSubtotal() + info.fee)}</strong>
+            </div>
+        `;
+    }
+
+    if (info.status === "too_soon") {
+        return `
+            <p class="checkout-notice-warning" role="alert">
+                Full-size cheesecakes need at least 2 days’ notice, and this pickup is ${Math.max(info.daysUntil, 0)} day${info.daysUntil === 1 ? "" : "s"} away.
+                Choose <strong>Custom Order or Special Event</strong> with a date at least 2 days out (1 week ahead avoids the on-the-fly charge), or remove the full-size cheesecakes.
+            </p>
+        `;
+    }
+
+    if (info.status === "unknown") {
+        return `
+            <p class="checkout-notice-info">
+                Full-size cheesecakes need 1 week’s notice. Pick your date below; pickups 2–6 days away add a one-time on-the-fly charge.
+            </p>
+        `;
+    }
+
+    return "";
+}
+
 /* ==========================================
    BUILDER PRODUCTS
 ========================================== */
@@ -1035,6 +1151,10 @@ function renderCart() {
 
         ${renderPromotionChooser()}
 
+        ${cartNeedsNotice()
+            ? `<p class="floating-cart-note">Full-size cheesecakes need 1 week’s notice. Sooner pickups add an on-the-fly charge, shown at checkout.</p>`
+            : ""}
+
         <div class="floating-cart-total">
             <span>Subtotal</span>
             <strong>€${formatPrice(getSubtotal())}</strong>
@@ -1178,7 +1298,8 @@ function ensureCheckoutModal() {
 
                    <input
                    type="date"
-                   id="eventDate">
+                   id="eventDate"
+                   onchange="onEventDateChange()">
 
                   <label style="margin-top:20px;">
                    Order Details
@@ -1340,6 +1461,10 @@ async function updatePickupInfo() {
 
     if (orderType === "custom") {
 
+        const eventDateInput = document.getElementById("eventDate");
+        checkoutPickupDate = eventDateInput ? (eventDateInput.value || null) : null;
+        renderCheckoutSummary();
+
         box.innerHTML = `
 
             <strong>Custom Orders</strong>
@@ -1369,6 +1494,7 @@ async function updatePickupInfo() {
     }
 
     box.innerHTML = `<p>Checking the current pickup schedule…</p>`;
+    checkoutPickupDate = null;
 
     const preview = await fetchPickupPreview();
 
@@ -1380,6 +1506,8 @@ async function updatePickupInfo() {
     }
 
     lastPickupPreview = preview;
+    checkoutPickupDate = preview.pickup_date || null;
+    renderCheckoutSummary();
 
     box.innerHTML = renderPickupCard(preview);
 
@@ -1590,6 +1718,8 @@ function renderCheckoutSummary() {
                 <span>Subtotal</span>
                 <strong>€${formatPrice(getSubtotal())}</strong>
             </div>
+
+            ${renderNoticeSummary()}
         </div>
     `;
 }
@@ -1737,6 +1867,27 @@ async function submitOrder(event) {
         submitButton.disabled = false;
         submitButton.textContent = "Submit Order";
 
+        return;
+    }
+
+    // Full-size cheesecakes: refuse a too-soon pickup before calling the
+    // server (which refuses it too, authoritatively). The on-the-fly
+    // charge itself is added server-side -- never sent from here.
+    checkoutPickupDate = order_type === "weekly"
+        ? (lastPickupPreview ? lastPickupPreview.pickup_date : null)
+        : (event_date || null);
+
+    const noticeInfo = getNoticeInfo();
+
+    if (noticeInfo.status === "too_soon" || (noticeInfo.status === "unknown" && order_type === "custom")) {
+        renderCheckoutSummary();
+
+        submitButton.disabled = false;
+        submitButton.textContent = "Submit Order";
+
+        alert(noticeInfo.status === "too_soon"
+            ? "Full-size cheesecakes need at least 2 days' notice. Please choose a Custom Order date at least 2 days away, or remove the full-size cheesecakes."
+            : "Please choose your event date.");
         return;
     }
 
