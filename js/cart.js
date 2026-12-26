@@ -387,7 +387,9 @@ async function refreshAndValidateCart() {
             MixAndMatch.mergeStockOntoMenuItems(data, stockResult.data);
         }
 
-        cartMenuItems = data;
+        // Keep the hidden on-the-fly charge rows the menu page loaded
+        // (they are never "available", so this fetch leaves them out).
+        cartMenuItems = data.concat(cartMenuItems.filter(m => m && m.system_fee));
         // Always refreshed even on fetch failure (falls back to []),
         // so a promotion that was paused/expired since page load is
         // never left stale and incorrectly "still active" client-side

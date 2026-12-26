@@ -59,6 +59,11 @@ async function loadMenu() {
 
     menuItems = menuItems.filter(item => !isHiddenSoldOut(item));
 
+    // The hidden on-the-fly charge rows (stored unavailable, so they
+    // never appear in any menu list) -- their live prices feed the
+    // cheesecake notice and checkout total. Never rendered.
+    menuItems = menuItems.concat(await loadSystemFeeRows());
+
     renderMenu();
 
     // Best-effort: a promotions-fetch failure must never block the
@@ -98,6 +103,21 @@ async function attachFinishedStock(items) {
  *  "show as Sold Out") disappears from the public menu entirely --
  *  menu_items.available itself is untouched, so it reappears
  *  automatically the moment stock is replenished. */
+/** Best-effort: on any failure the cheesecake notice just can't show
+ * the charge amount -- submit_order still adds the right charge. */
+async function loadSystemFeeRows() {
+    try {
+        const { data, error } = await supabaseClient
+            .from("menu_items")
+            .select("*")
+            .not("system_fee", "is", null);
+        if (error || !Array.isArray(data)) return [];
+        return data;
+    } catch (err) {
+        return [];
+    }
+}
+
 function isHiddenSoldOut(item) {
     return item.stock_mode === "limited" &&
         Number(item.available_count) <= 0 &&

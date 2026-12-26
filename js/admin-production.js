@@ -465,6 +465,11 @@ function buildPlan() {
             }
 
             // ---- Regular (non-builder) order item ----
+            // An on-the-fly charge line (menu_items.system_fee) is money,
+            // not something to bake: it stays in revenue, not in the plan.
+            const chargeItem = menuMap.get(String(orderItem.menu_item_id));
+            if (chargeItem && chargeItem.system_fee) return;
+
             const quantity = Number(orderItem.quantity || 0);
             itemCount += quantity;
 
