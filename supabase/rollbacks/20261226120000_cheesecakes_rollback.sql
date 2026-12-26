@@ -434,4 +434,13 @@ where (category = 'cheesecake' and flavor is not null) or system_fee is not null
 
 drop function if exists public.rush_fee_key(integer, integer);
 
+drop policy if exists "Public can view system fee rows" on public.menu_items;
+
+-- Back to the original four categories. NOT VALID because the hidden
+-- cheesecake/charge rows still exist; it is enforced for new writes.
+alter table public.menu_items drop constraint if exists menu_items_category_check;
+alter table public.menu_items
+    add constraint menu_items_category_check
+    check (category = any (array['bread'::text, 'cookie'::text, 'dessert'::text, 'seasonal'::text])) not valid;
+
 commit;
