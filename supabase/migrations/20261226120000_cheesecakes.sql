@@ -9,6 +9,7 @@
 --      size_variant         -- 'mini' | 'full'
 --      advance_notice_days  -- pickup must be at least this many days out
 --      system_fee           -- marks a hidden, server-added charge row
+--    and the category check gains 'cheesecake' and 'fee'.
 -- 2. rush_fee_key(days_until, notice_days) -- the one rule for which
 --    charge applies (mirrored client-side in js/cheesecake-order.js):
 --      days_until >= notice_days -> null (no charge)
@@ -50,6 +51,22 @@ begin
             check (advance_notice_days is null or advance_notice_days between 1 and 60);
     end if;
 end $$;
+
+-- The table only allowed bread/cookie/dessert/seasonal; widen it for
+-- the two new categories (every existing value stays allowed).
+alter table public.menu_items drop constraint if exists menu_items_category_check;
+alter table public.menu_items
+    add constraint menu_items_category_check
+    check (category = any (array['bread'::text, 'cookie'::text, 'dessert'::text, 'seasonal'::text, 'cheesecake'::text, 'fee'::text]));
+
+-- Charge rows are stored available = false so every "available
+-- products" list (public menu, weekly and reopening emails, stock and
+-- favorites pages) leaves them out. The menu and checkout pages still
+-- need their live prices, so visitors may read exactly those rows.
+drop policy if exists "Public can view system fee rows" on public.menu_items;
+create policy "Public can view system fee rows"
+    on public.menu_items for select to anon
+    using (system_fee is not null);
 
 create unique index if not exists menu_items_system_fee_key
     on public.menu_items (system_fee)
@@ -552,7 +569,7 @@ $$;
 -- ---------------------------------------------------------------
 insert into public.menu_items
     (name, price, description, category, product_type, requires_recipe, recipe_units_used, available, featured, sort_order, system_fee)
-select v.name, v.price, v.description, 'fee', 'standard', false, 1, true, false, v.sort_order, v.system_fee
+select v.name, v.price, v.description, 'fee', 'standard', false, 1, false, false, v.sort_order, v.system_fee
 from (values
     ('On-the-fly charge, pickup in 4–6 days', 5.00::numeric, 'Added automatically when an order with a full-size cheesecake is picked up 4–6 days after ordering.', 1, 'rush_4_6'),
     ('On-the-fly charge, pickup in 2–3 days', 10.00::numeric, 'Added automatically when an order with a full-size cheesecake is picked up 2–3 days after ordering.', 2, 'rush_2_3')
